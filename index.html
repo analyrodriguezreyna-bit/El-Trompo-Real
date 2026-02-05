@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>El Trompo Real - Control de Pedidos</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root {
+            --rojo: #F21D2F;
+            --amarillo: #F2E205;
+            --guinda: #590202;
+            --blanco: #ffffff;
+            --gris: #f4f4f4;
+        }
+
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; margin: 0; background: var(--gris); }
+
+        header { background: var(--guinda); color: var(--amarillo); padding: 10px; text-align: center; }
+        header img { width: 60px; border-radius: 50%; border: 2px solid var(--amarillo); }
+
+        nav { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--rojo); sticky; top: 0; z-index: 100; }
+        nav button { padding: 12px 5px; border: none; background: none; color: white; font-weight: bold; font-size: 10px; cursor: pointer; }
+        nav button.active { background: var(--guinda); border-bottom: 3px solid var(--amarillo); }
+
+        .screen { display: none; padding: 15px; max-width: 600px; margin: auto; }
+        .screen.active { display: block; }
+
+        .card { background: white; padding: 15px; border-radius: 10px; margin-bottom: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); border-left: 5px solid var(--rojo); }
+        
+        .menu-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; }
+        .precio { color: var(--guinda); font-weight: bold; }
+
+        input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; width: 100%; margin-bottom: 10px; }
+        .qty { width: 50px !important; text-align: center; margin-bottom: 0; }
+
+        .btn { border: none; padding: 10px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 5px; }
+        .btn-order { background: var(--rojo); color: white; }
+        .btn-status { font-size: 11px; padding: 6px; width: auto; color: white; }
+        
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; }
+        .wait { background: #6c757d; color: white; }
+        .prep { background: #ff9800; color: white; }
+        .done { background: #4caf50; color: white; }
+        .cancel { background: #000; color: white; margin-top: 10px; }
+
+        .table-res { overflow-x: auto; background: white; border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: var(--guinda); color: var(--amarillo); }
+    </style>
+</head>
+<body>
+
+<header>
+    <img src="https://i.pinimg.com/474x/6e/aa/36/6eaa3698557577f7b224ab3be7931bc4.jpg" alt="Logo">
+    <div style="font-weight: bold; letter-spacing: 1px;">EL TROMPO REAL</div>
+</header>
+
+<nav id="navbar">
+    <button onclick="show('ord')" id="b-ord" class="active">ORDENAR</button>
+    <button onclick="show('esp')" id="b-esp">ESTADO</button>
+    <button onclick="show('pag')" id="b-pag">CAJA</button>
+    <button onclick="show('his')" id="b-his">EXCEL</button>
+</nav>
+
+<div id="ord" class="screen active">
+    <h3>🛒 Nueva Pedido</h3>
+    <input type="text" id="mesero" placeholder="Nombre de quien atiende">
+    <input type="text" id="mesa" placeholder="No. de Mesa">
+    <div class="card">
+        <div class="menu-item"><span>Tacos ($15)</span><input type="number" id="c-tacos" value="0" class="qty"></div>
+        <div class="menu-item"><span>Hamburguesa ($85)</span><input type="number" id="c-burg" value="0" class="qty"></div>
+        <div class="menu-item"><span>Papa Asada ($90)</span><input type="number" id="c-papa" value="0" class="qty"></div>
+        <div class="menu-item"><span>Gringa ($65)</span><input type="number" id="c-grin" value="0" class="qty"></div>
+        <button class="btn btn-order" onclick="addPedido()">ENVIAR A COCINA</button>
+    </div>
+</div>
+
+<div id="esp" class="screen">
+    <h3>👨‍🍳 Control de Cocina</h3>
+    <div id="lista-espera"></div>
+</div>
+
+<div id="pag" class="screen">
+    <h3>💰 Cobro de Cuentas</h3>
+    <div id="lista-pago"></div>
+</div>
+
+<div id="his" class="screen">
+    <h3>📊 Historial y Exportación</h3>
+    <button class="btn" style="background:#1D6F42; color:white;" onclick="exportarExcel()">DESCARGAR REPORTE EXCEL</button>
+    <div class="table-res" style="margin-top:15px;">
+        <table>
+            <thead><tr><th>Mesa</th><th>Total</th><th>Estado</th><th>Pago</th></tr></thead>
+            <tbody id="historial-body"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let pedidos = [];
+    const precios = { t: 15, b: 85, p: 90, g: 65 };
+
+    function show(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        document.getElementById('b-'+id).classList.add('active');
+        render();
+    }
+
+    function addPedido() {
+        const m = document.getElementById('mesero').value;
+        const s = document.getElementById('mesa').value;
+        const ct = parseInt(document.getElementById('c-tacos').value) || 0;
+        const cb = parseInt(document.getElementById('c-burg').value) || 0;
+        const cp = parseInt(document.getElementById('c-papa').value) || 0;
+        const cg = parseInt(document.getElementById('c-grin').value) || 0;
+
+        if(!m || !s || (ct+cb+cp+cg) === 0) return alert("Completa los datos y cantidades");
+
+        pedidos.push({
+            id: Date.now(),
+            fecha: new Date().toLocaleString(),
+            mesero: m, mesa: s,
+            detalle: `${ct} Tac, ${cb} Bur, ${cp} Pap, ${cg} Gri`,
+            total: (ct*precios.t)+(cb*precios.b)+(cp*precios.p)+(cg*precios.g),
+            estado: 'Espera', // Espera, Preparando, Entregado, Pagado, Cancelado
+            adelante: 0,
+            pago: '-'
+        });
+        
+        alert("¡Pedido en fila!");
+        document.getElementById('mesa').value = '';
+        document.querySelectorAll('.qty').forEach(q => q.value = 0);
+        show('esp');
+    }
+
+    function setStatus(id, st) {
+        const p = pedidos.find(x => x.id === id);
+        p.estado = st;
+        render();
+    }
+
+    function setAdelante(id, val) {
+        pedidos.find(x => x.id === id).adelante = val;
+        render();
+    }
+
+    function render() {
+        const listEsp = document.getElementById('lista-espera');
+        const listPag = document.getElementById('lista-pago');
+        const listHis = document.getElementById('historial-body');
+
+        listEsp.innerHTML = ''; listPag.innerHTML = ''; listHis.innerHTML = '';
+
+        pedidos.forEach(p => {
+            // Render en Estado
+            if(['Espera', 'Preparando', 'Entregado'].includes(p.estado)) {
+                listEsp.innerHTML += `
+                <div class="card">
+                    <div style="display:flex; justify-content:space-between">
+                        <b>Mesa: ${p.mesa}</b>
+                        <span class="badge ${p.estado === 'Espera' ? 'wait' : p.estado === 'Preparando' ? 'prep' : 'done'}">${p.estado}</span>
+                    </div>
+                    <small>${p.detalle}</small><br>
+                    <div style="margin:10px 0;">
+                        <label>Personas delante:</label>
+                        <input type="number" class="qty" value="${p.adelante}" onchange="setAdelante(${p.id}, this.value)">
+                    </div>
+                    <div style="display:flex; gap:5px;">
+                        <button class="btn btn-status wait" onclick="setStatus(${p.id}, 'Espera')">Espera</button>
+                        <button class="btn btn-status prep" onclick="setStatus(${p.id}, 'Preparando')">Preparación</button>
+                        <button class="btn btn-status done" onclick="setStatus(${p.id}, 'Entregado')">Entregado</button>
+                    </div>
+                    ${p.estado === 'Espera' ? `<button class="btn cancel" onclick="setStatus(${p.id}, 'Cancelado')">CANCELAR PEDIDO</button>` : ''}
+                </div>`;
+            }
+
+            // Render en Caja
+            if(p.estado === 'Entregado') {
+                listPag.innerHTML += `
+                <div class="card" style="border-left-color: #4caf50">
+                    <b>Mesa: ${p.mesa}</b><br>
+                    <span style="font-size:1.4rem; color:var(--guinda)">$${p.total}</span>
+                    <div style="display:flex; gap:10px; margin-top:10px;">
+                        <button class="btn" style="background:green; color:white;" onclick="pagar(${p.id}, 'Efectivo')">💵 Efectivo</button>
+                        <button class="btn" style="background:blue; color:white;" onclick="pagar(${p.id}, 'Tarjeta')">💳 Tarjeta</button>
+                    </div>
+                </div>`;
+            }
+
+            // Render Historial
+            listHis.innerHTML += `<tr><td>${p.mesa}</td><td>$${p.total}</td><td>${p.estado}</td><td>${p.pago}</td></tr>`;
+        });
+    }
+
+    function pagar(id, m) {
+        const p = pedidos.find(x => x.id === id);
+        p.estado = 'Pagado';
+        p.pago = m;
+        render();
+    }
+
+    function exportarExcel() {
+        const ws = XLSX.utils.json_to_sheet(pedidos);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Ventas");
+        XLSX.writeFile(wb, "Reporte_TrompoReal.xlsx");
+    }
+</script>
+</body>
+</html>
